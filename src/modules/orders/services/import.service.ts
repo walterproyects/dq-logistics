@@ -12,6 +12,10 @@ import {
   type Order,
   type RawRow,
 } from "../domain/order-row";
+import {
+  createBatch,
+  finishBatch,
+} from "../repositories/import-batches.repository";
 import { upsertOrders } from "../repositories/orders.repository";
 
 const BATCH_SIZE = 2000;
@@ -37,10 +41,21 @@ export function releaseImportSlot() {
   store.importBusy = false;
 }
 
-/** Inicia el procesamiento sin esperar a que termine. Libera el turno al final. */
-export function startImport(filePath: string, fileName: string): ImportJob {
+/**
+ * Registra la carga en el historial e inicia el procesamiento sin esperar a que
+ * termine. Libera el turno al final. Si no puede registrarla, lanza el error y
+ * quien llama debe limpiar el archivo y liberar el turno.
+ */
+export async function startImport(
+  filePath: string,
+  fileName: string,
+  userId: number,
+): Promise<ImportJob> {
+  const batchId = await createBatch(fileName, userId);
+
   const job: ImportJob = {
     id: randomUUID(),
+    batchId,
     fileName,
     status: "processing",
     startedAt: new Date().toISOString(),
@@ -77,6 +92,15 @@ export function startImport(filePath: string, fileName: string): ImportJob {
           : "No se pudo completar la carga. Puedes volver a subir el archivo: no se duplicarán pedidos.";
     })
     .finally(async () => {
+      // Se cierra el historial antes de marcar el fin, para que la pantalla lo
+      // consulte ya actualizado
+      await finishBatch(batchId, {
+        status: job.status === "completed" ? "completed" : "failed",
+        rowsRead: job.summary.read,
+        error: job.error,
+      }).catch((error) =>
+        console.error("No se pudo cerrar el historial de la carga:", error?.name),
+      );
       job.finishedAt = new Date().toISOString();
       await rm(filePath, { force: true }).catch(() => {});
       releaseImportSlot();

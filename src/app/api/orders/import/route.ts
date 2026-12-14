@@ -29,7 +29,8 @@ export async function GET() {
 
 // El archivo llega como cuerpo binario para escribirlo en disco sin tenerlo en memoria
 export async function POST(request: Request) {
-  if (!(await getSession())) return reply("No autorizado", 401);
+  const session = await getSession();
+  if (!session) return reply("No autorizado", 401);
 
   const fileName = new URL(request.url).searchParams.get("name") ?? "";
   if (!fileName.toLowerCase().endsWith(".xlsx"))
@@ -63,8 +64,14 @@ export async function POST(request: Request) {
     return reply("No se pudo recibir el archivo", 500);
   }
 
-  return NextResponse.json(
-    { job: startImport(filePath, fileName) },
-    { status: 202 },
-  );
+  try {
+    const job = await startImport(filePath, fileName, Number(session.userId));
+    return NextResponse.json({ job }, { status: 202 });
+  } catch (error) {
+    // No se pudo registrar la carga: se descarta el archivo y se libera el turno
+    await rm(filePath, { force: true });
+    releaseImportSlot();
+    console.error("No se pudo iniciar la carga:", (error as Error)?.name);
+    return reply("No se pudo iniciar la carga", 500);
+  }
 }

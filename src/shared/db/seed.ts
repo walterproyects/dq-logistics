@@ -23,8 +23,8 @@ async function main() {
     .insert(users)
     .values({
       fullName: "Administrador",
-      email: "sebas@dq.local",
-      passwordHash: await hashPassword("Sebas2001"),
+      email: "walter@dq.local",
+      passwordHash: await hashPassword("admin2026"),
       roleId: role!.id,
     })
     .onConflictDoNothing();

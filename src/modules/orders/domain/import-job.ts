@@ -21,6 +21,7 @@ export interface ImportSummary {
 
 export interface ImportJob {
   id: string;
+  batchId: number; // registro de esta carga en import_batches
   fileName: string;
   status: "processing" | "completed" | "failed";
   startedAt: string;

@@ -17,6 +17,7 @@ import {
 } from "@mui/material";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import type { DuplicateRow, ImportJob } from "../domain/import-job";
+import UploadHistory from "./UploadHistory";
 
 const ENDPOINT = "/api/orders/import";
 const format = (value: number) => value.toLocaleString("es-PE");
@@ -219,6 +220,8 @@ export default function UploadPanel() {
           </Stack>
         </>
       )}
+
+      <UploadHistory reloadKey={`${job?.id ?? ""}:${job?.finishedAt ?? ""}`} />
     </>
   );
 }
