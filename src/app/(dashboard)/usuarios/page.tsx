@@ -9,7 +9,6 @@ export const metadata = {
 export default async function UsersPage() {
   const session = await getSession();
 
-  // Solo el administrador puede entrar a esta pantalla
   if (!session) redirect("/login");
   if (session.role !== "admin") redirect("/dashboard");
 

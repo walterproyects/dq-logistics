@@ -167,7 +167,6 @@ function SidebarContent({
   onToggle,
   onLogout,
 }: SidebarContentProps) {
-  // Solo se muestran las opciones que corresponden al rol del usuario
   const visibleItems = menuItems.filter((item) => item.roles.includes(role));
 
   return (
@@ -180,7 +179,6 @@ function SidebarContent({
         color: "#cbd5e1",
       }}
     >
-      {/* Logo */}
       <Box
         sx={{
           height: 72,
@@ -224,7 +222,6 @@ function SidebarContent({
         )}
       </Box>
 
-      {/* Etiqueta de sección */}
       {!collapsed ? (
         <Typography
           variant="caption"
@@ -243,7 +240,6 @@ function SidebarContent({
         <Box sx={{ mx: 2, my: 1.5, borderTop: "1px solid #1e293b" }} />
       )}
 
-      {/* Navegación filtrada por rol */}
       <Box sx={{ flexGrow: 1, overflowY: "auto", overflowX: "hidden", py: 1 }}>
         {visibleItems.map((item) => (
           <SidebarButton
@@ -257,7 +253,6 @@ function SidebarContent({
         ))}
       </Box>
 
-      {/* Pie: usuario, cerrar sesión y colapsar */}
       <Box sx={{ borderTop: "1px solid #1e293b", pt: 1.5, pb: 1.5 }}>
         <Box
           sx={{

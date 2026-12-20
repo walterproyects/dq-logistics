@@ -4,7 +4,7 @@ export const SESSION_COOKIE = "dq_session";
 const SESSION_DURATION_SECONDS = 60 * 60 * 8; // 8 horas
 
 export interface SessionPayload {
-    sub: string; // id del usuario
+    sub: string;
     role: string; // código del rol: "admin" o "employee"
 }
 

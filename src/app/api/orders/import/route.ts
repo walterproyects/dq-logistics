@@ -68,7 +68,6 @@ export async function POST(request: Request) {
     const job = await startImport(filePath, fileName, Number(session.userId));
     return NextResponse.json({ job }, { status: 202 });
   } catch (error) {
-    // No se pudo registrar la carga: se descarta el archivo y se libera el turno
     await rm(filePath, { force: true });
     releaseImportSlot();
     console.error("No se pudo iniciar la carga:", (error as Error)?.name);

@@ -159,7 +159,6 @@ function tally(
       if (value) totals.set(value, (totals.get(value) ?? 0) + total);
     }
   }
-  // Primero los que tienen más pedidos
   return [...totals]
     .map(([value, count]) => ({ value, count }))
     .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));

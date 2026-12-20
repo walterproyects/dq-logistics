@@ -212,7 +212,6 @@ export default function UsersPanel({
   const [creating, setCreating] = useState(false);
   const [passwordUser, setPasswordUser] = useState<UserListItem | null>(null);
 
-  // Se vuelve a consultar cada vez que cambia reload
   useEffect(() => {
     let active = true;
     callApi<UserListItem[]>("/api/users", "GET")

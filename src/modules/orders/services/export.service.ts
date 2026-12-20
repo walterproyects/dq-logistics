@@ -49,7 +49,6 @@ const COLUMNS: {
   },
 ];
 
-// Escribe en un archivo los pedidos que cumplen los filtros
 export async function writeOrdersExcel(
   filters: OrderFilters,
   path: string,

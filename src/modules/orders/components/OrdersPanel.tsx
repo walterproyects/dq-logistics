@@ -170,7 +170,6 @@ async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
   return response.json();
 }
 
-// Descarga el Excel con los pedidos que cumplen los filtros
 async function downloadExcel(query: string, name: string) {
   const response = await fetch(`/api/orders/export?${query}`, {
     cache: "no-store",
@@ -235,7 +234,6 @@ export default function OrdersPanel() {
   // Las listas no cambian al pasar de página
   const optionsQuery = filters ? toQuery({ ...filters, page: 0 }) : "";
 
-  // Actualiza las listas según los filtros elegidos
   useEffect(() => {
     if (!optionsQuery) return;
     const controller = new AbortController();
@@ -277,7 +275,6 @@ export default function OrdersPanel() {
   const updating =
     options?.query !== optionsQuery && failure?.query !== optionsQuery;
 
-  // Al cambiar un filtro se vuelve a la primera página
   function change(values: Partial<OrderFilters>) {
     setFilters((current) => current && { ...current, page: 0, ...values });
   }

@@ -9,7 +9,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
     const token = cookieStore.get(SESSION_COOKIE)?.value;
     const session = token ? await verifySession(token) : null;
 
-    // Sin sesión válida no se muestra ninguna pantalla del dashboard
     if (!session) {
         redirect("/login");
     }

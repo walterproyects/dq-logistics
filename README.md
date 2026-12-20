@@ -1,291 +1,315 @@
-# 01. Usuarios y autenticación
+# DQ-Logistics
 
-Este documento describe la parte de usuarios y login de DQ-Logistics: qué hay, cómo está organizado, cómo se creó el usuario de prueba y cómo se verifica que funciona.
-
----
-
-## 1. Resumen
-
-El sistema tiene dos roles, `admin` y `employee`. Los usuarios inician sesión con correo y contraseña. Si la autenticación es correcta, el servidor genera un token JWT y lo guarda en una cookie `httpOnly` llamada `dq_session`. Después de cinco intentos fallidos la cuenta se bloquea 15 minutos.
-
-Estado actual:
-
-| Parte                                           | Estado                           |
-| ----------------------------------------------- | -------------------------------- |
-| Tabla `roles`                                   | Creada, con `admin` y `employee` |
-| Tabla `users`                                   | Creada, con relación a `roles`   |
-| Login (`POST /api/auth/login`)                  | Implementado                     |
-| Formulario de login (`/login`)                  | Implementado                     |
-| Cookie de sesión `dq_session`                   | Implementada                     |
-| Bloqueo por intentos fallidos                   | Implementado                     |
-| Verificación de sesión (`GET /api/auth/me`)     | Pendiente                        |
-| Logout                                          | Pendiente                        |
-| `middleware.ts` (proteger rutas)                | Pendiente                        |
-| Crear usuarios desde la API (`POST /api/users`) | Pendiente                        |
+Aplicación web para cargar, consultar y analizar los pedidos de entrega de DQ-Logistics. El usuario sube el Excel de pedidos, el sistema lo valida y lo guarda en PostgreSQL, y desde ahí se consultan los pedidos, se exportan a Excel y se miran los indicadores de entrega en un dashboard.
 
 ---
 
-## 2. Base de datos
+## 1. Qué hace
 
-### 2.1 Tabla `roles`
+| Pantalla | Ruta | Quién entra | Para qué sirve |
+| --- | --- | --- | --- |
+| Login | `/login` | Todos | Inicio de sesión con correo y contraseña |
+| Proyecciones y analítica | `/dashboard` | `admin`, `employee` | Indicadores de entrega, filtros por clic y comparación con las metas |
+| Cargar archivo | `/cargar` | `admin`, `employee` | Sube el Excel de pedidos, muestra el avance, los duplicados y el historial de cargas |
+| Pedidos | `/pedidos` | `admin`, `employee` | Lista paginada con filtros y descarga a Excel |
+| Usuarios | `/usuarios` | solo `admin` | Crear usuarios, activar o desactivar, restablecer contraseña y desbloquear |
 
-Catálogo de roles. Un usuario pertenece a un solo rol.
-
-| Columna       | Tipo               | Descripción                                          |
-| ------------- | ------------------ | ---------------------------------------------------- |
-| `id`          | integer, identity  | Clave primaria                                       |
-| `code`        | varchar(30), único | Identificador que usa el código: `admin`, `employee` |
-| `name`        | varchar(80)        | Nombre para mostrar: "Administrador", "Empleado"     |
-| `description` | text               | Descripción del rol                                  |
-| `created_at`  | timestamptz        | Fecha de creación                                    |
-
-Datos iniciales:
-
-| id  | code     | name          |
-| --- | -------- | ------------- |
-| 1   | admin    | Administrador |
-| 2   | employee | Empleado      |
-
-### 2.2 Tabla `users`
-
-| Columna           | Tipo                     | Descripción                                                  |
-| ----------------- | ------------------------ | ------------------------------------------------------------ |
-| `id`              | integer, identity        | Clave primaria                                               |
-| `full_name`       | varchar(120)             | Nombre completo                                              |
-| `email`           | varchar(160)             | Correo, único sin distinguir mayúsculas                      |
-| `password_hash`   | varchar(255)             | Hash bcrypt de la contraseña. Nunca se guarda en texto plano |
-| `role_id`         | integer, FK → `roles.id` | Rol del usuario                                              |
-| `is_active`       | boolean                  | Si es `false`, no puede iniciar sesión                       |
-| `failed_attempts` | smallint                 | Intentos fallidos consecutivos                               |
-| `locked_until`    | timestamptz              | Si tiene fecha futura, la cuenta está bloqueada              |
-| `last_login_at`   | timestamptz              | Último login exitoso                                         |
-| `created_at`      | timestamptz              | Fecha de creación                                            |
-| `updated_at`      | timestamptz              | Última modificación                                          |
-
-Índice único: `users_email_key` sobre `lower(email)`. Impide dos cuentas con el mismo correo aunque cambien las mayúsculas.
-
-### 2.3 Migraciones
-
-El esquema se define en TypeScript con Drizzle y se convierte en SQL con migraciones:
-
-- Esquema: `src/shared/db/schema/` (`roles.ts`, `users.ts`, `relations.ts`, `index.ts`)
-- Migraciones generadas: `src/shared/db/migrations/`
-- Configuración: `drizzle.config.ts` en la raíz del proyecto
-
-Comandos:
-
-```powershell
-npx drizzle-kit generate   # genera el SQL a partir del esquema
-npx drizzle-kit migrate    # aplica las migraciones a la base
-```
+Hay dos roles: `admin` (Administrador) y `employee` (Empleado). El menú lateral solo muestra lo que corresponde al rol, y el servidor vuelve a comprobarlo en cada pantalla y en cada API.
 
 ---
 
-## 3. Estructura de código
+## 2. Tecnologías
+
+| Parte | Tecnología |
+| --- | --- |
+| Aplicación | Next.js 16 (App Router, Turbopack), React 19, TypeScript |
+| Interfaz | MUI 9, MUI X Charts y Data Grid |
+| Base de datos | PostgreSQL 18 en Azure Database for PostgreSQL (servidor flexible) |
+| Acceso a datos | Drizzle ORM y `pg` |
+| Validación | Zod |
+| Seguridad | `bcryptjs` (contraseñas) y `jose` (JWT) |
+| Excel | Lectura propia con `yauzl` y `saxes`; exportación con `exceljs` |
+| Despliegue | Docker (`output: "standalone"`) y GitHub Actions hacia GHCR |
+
+---
+
+## 3. Estructura del código
 
 ```
 src/
-├── app/
-│   ├── (auth)/login/page.tsx            # Página /login
-│   ├── page.tsx                         # Redirige a /login
-│   └── api/
-│       ├── health/route.ts              # GET  /api/health
-│       └── auth/login/route.ts          # POST /api/auth/login
-├── modules/auth/
-│   ├── components/LoginForm.tsx         # Formulario (cliente)
-│   ├── domain/login-policy.ts           # Reglas de bloqueo y error
-│   ├── repositories/users.repository.ts # Consultas a users y roles
-│   └── services/auth.service.ts         # Flujo del login
+├── app/                              # Rutas de Next.js
+│   ├── (auth)/login/                 # Pantalla de login
+│   ├── (dashboard)/                  # Pantallas con sesión: dashboard, cargar, pedidos, usuarios
+│   └── api/                          # Endpoints HTTP (ver sección 8)
+├── modules/
+│   ├── auth/                         # Login, bloqueo por intentos, sesión
+│   ├── dashboard/                    # Indicadores, gráficos y su consulta SQL
+│   ├── orders/                       # Carga, consulta y exportación de pedidos
+│   └── users/                        # Administración de usuarios
 └── shared/
-    ├── db/
-    │   ├── client.ts                    # Conexión a PostgreSQL
-    │   └── schema/                      # Definición de tablas
-    └── security/
-        ├── password.ts                  # Hash y verificación (bcryptjs)
-        └── jwt.ts                       # Firma y lectura del token (jose)
+    ├── db/                           # Conexión, esquema, migraciones y seed
+    ├── files/xlsx-reader.ts          # Lector de .xlsx por partes
+    └── security/                     # Hash de contraseñas, JWT y sesión
 ```
 
-Capas, de afuera hacia adentro:
+Cada módulo sigue las mismas capas, de afuera hacia adentro:
 
-| Capa            | Responsabilidad                                                        |
-| --------------- | ---------------------------------------------------------------------- |
-| `app/api/`      | Recibe la petición HTTP, valida la entrada y responde                  |
-| `services/`     | Ejecuta el flujo: busca al usuario, verifica, bloquea, genera el token |
-| `repositories/` | Único lugar con consultas SQL para usuarios                            |
-| `domain/`       | Reglas puras (límite de intentos, tiempo de bloqueo)                   |
-| `shared/`       | Infraestructura reutilizable: base de datos y seguridad                |
+| Capa | Responsabilidad |
+| --- | --- |
+| `app/api/` | Recibe la petición HTTP, valida la entrada y responde |
+| `services/` | Ejecuta el flujo completo (por ejemplo, la importación) |
+| `repositories/` | Único lugar con consultas SQL |
+| `domain/` | Reglas puras y tipos, sin acceso a la base |
+| `components/` | Pantallas y componentes de React |
 
 ---
 
-## 4. Flujo de login
+## 4. Puesta en marcha
 
+### 4.1 Requisitos
+
+- Node.js 20 o superior y npm
+- Acceso a una base PostgreSQL (la de Azure descrita en la sección 5)
+- `psql` es opcional, pero útil para verificar la conexión
+
+### 4.2 Variables de entorno
+
+Se leen de archivos `.env*` en la raíz. Ninguno se sube a git (`.env*` está en `.gitignore`).
+
+| Variable | Descripción |
+| --- | --- |
+| `DATABASE_URL` | Cadena de conexión: `postgresql://USUARIO:CLAVE@HOST:5432/dq_logistics?sslmode=verify-full` |
+| `DATABASE_SSL` | `true` para exigir SSL con verificación de certificado (obligatorio en Azure). `false` solo en bases locales |
+| `JWT_SECRET` | Secreto para firmar las sesiones. Debe ser largo y aleatorio |
+
+Si la clave tiene caracteres especiales (`@`, `#`, `/`, `:`), hay que codificarlos en la URL (por ejemplo `@` pasa a `%40`).
+
+Archivos que usa el proyecto:
+
+| Archivo | Uso |
+| --- | --- |
+| `.env.prod` | Lo cargan `npm run dev`, `npm run db:seed` y `drizzle.config.ts` |
+| `.env.local` | Lo lee Next.js al arrancar |
+| `.env.test` | Reservado para pruebas |
+
+> **Atención:** `npm run dev` carga `.env.prod`. Si ese archivo apunta a la base de producción, el desarrollo local escribe en producción. Para trabajar con datos de prueba conviene una base aparte.
+
+### 4.3 Comandos
+
+```bash
+npm install
+npx drizzle-kit generate     # genera SQL si cambió el esquema (src/shared/db/schema)
+npx drizzle-kit migrate      # aplica las migraciones a la base
+npm run db:seed              # crea los roles y el usuario administrador inicial
+npm run dev                  # http://localhost:3000
+npm run build && npm start   # modo producción
+npm run lint
 ```
-LoginForm (navegador)
-  → POST /api/auth/login  { email, password }
-  → route.ts valida con Zod
-  → auth.service.authenticate()
-      1. Busca el usuario por correo (repositorio, con JOIN a roles)
-      2. Si no existe: compara contra un hash falso y responde 401
-      3. Si está inactivo: responde 401
-      4. Si está bloqueado: responde 423
-      5. Compara la contraseña con bcrypt
-      6. Si es incorrecta: suma un intento; al llegar a 5 bloquea 15 min
-      7. Si es correcta: resetea intentos, guarda last_login_at, firma el JWT
-  → Respuesta 200 con { user } y cookie dq_session
-```
-
-### Respuestas del endpoint
-
-| Código | Cuándo                                              | Mensaje                                              |
-| ------ | --------------------------------------------------- | ---------------------------------------------------- |
-| 200    | Login correcto                                      | `{ user }`                                           |
-| 400    | Body inválido (email mal formado, sin contraseña)   | "Datos inválidos"                                    |
-| 401    | Correo o contraseña incorrectos, o usuario inactivo | "Correo o contraseña incorrectos"                    |
-| 423    | Cuenta bloqueada temporalmente                      | "Cuenta bloqueada temporalmente. Intenta más tarde." |
-| 500    | Error inesperado                                    | "Error interno del servidor"                         |
-
-El mensaje del 401 es el mismo para correo inexistente y contraseña incorrecta, para no revelar qué correos están registrados.
-
-### Cookie de sesión
-
-| Atributo   | Valor                | Motivo                                      |
-| ---------- | -------------------- | ------------------------------------------- |
-| Nombre     | `dq_session`         | Constante `SESSION_COOKIE` en `jwt.ts`      |
-| `httpOnly` | `true`               | El JavaScript del navegador no puede leerla |
-| `secure`   | `true` en producción | Solo viaja por HTTPS en Azure               |
-| `sameSite` | `lax`                | Reduce ataques CSRF                         |
-| `maxAge`   | 8 horas              | Duración de la sesión                       |
-
-### Contenido del JWT
-
-| Campo  | Valor                                 |
-| ------ | ------------------------------------- |
-| `sub`  | id del usuario                        |
-| `role` | código del rol (`admin` o `employee`) |
-| `iat`  | fecha de emisión                      |
-| `exp`  | fecha de expiración (8 horas)         |
 
 ---
 
-## 5. Usuario de prueba
+## 5. Base de datos
 
-### 5.1 Usuario administrador
+Servidor: `dbdqlogisticsprd` (Azure Database for PostgreSQL, servidor flexible, Canadá Central, PostgreSQL 18, B2s con 2 núcleos virtuales, 4 GiB de RAM y 32 GiB de almacenamiento). Base de datos: `dq_logistics`.
 
-Creado al inicio del proyecto para pruebas.
+### 5.1 Acceso desde el exterior
 
-| Campo      | Valor                                                 |
-| ---------- | ----------------------------------------------------- |
-| Correo     | `admin@dq-logistics.com`                              |
-| Nombre     | Administrador                                         |
-| Rol        | `admin`                                               |
-| Contraseña | La definida al generar el hash (no se documenta aquí) |
+Azure bloquea el puerto 5432 salvo para las IP permitidas. Si una conexión da `Connection timed out`:
 
-### 5.2 Usuario empleado de prueba
+1. En el portal, abrir el servidor y entrar a **Redes**.
+2. Verificar que **Acceso público** esté habilitado.
+3. Pulsar **Agregar dirección IP del cliente actual** y guardar. Esperar uno o dos minutos.
 
-| Campo                | Valor                                                       |
-| -------------------- | ----------------------------------------------------------- |
-| Correo               | `empleado@dq-logistics.com`                                 |
-| Nombre               | Empleado de Prueba                                          |
-| Rol                  | `employee`                                                  |
-| Contraseña de prueba | `Empleado123` (solo para desarrollo, no usar en producción) |
+No usar el rango `0.0.0.0 - 255.255.255.255`. Si la IP del equipo cambia, hay que actualizar la regla. Un servicio de hosting externo necesita que se permitan sus IP de salida.
 
-### 5.3 Cómo se creó el usuario empleado
+Para probar la conexión:
 
-**Paso 1.** Generar el hash bcrypt de la contraseña desde PowerShell, en la carpeta del proyecto:
-
-```powershell
-node -e "require('bcryptjs').hash('Empleado123', 12).then(h => console.log(h))"
+```bash
+psql "postgresql://USUARIO:CLAVE@dbdqlogisticsprd.postgres.database.azure.com:5432/dq_logistics?sslmode=require" -c "\dt"
 ```
 
-Se obtiene una cadena que empieza con `$2a$` o `$2b$`. Ese hash es lo que se guarda en la base; la contraseña original nunca se almacena.
+### 5.2 Tablas
 
-**Paso 2.** Insertar el registro en DataGrip, sobre la base `dq_logistics`, reemplazando `PEGA_AQUI_EL_HASH`:
+| Tabla | Contenido |
+| --- | --- |
+| `roles` | Catálogo de roles (`admin`, `employee`) |
+| `users` | Usuarios, hash bcrypt, rol, intentos fallidos y bloqueo |
+| `orders` | Un pedido por fila. Clave primaria: `id_paquete`. Índices por `fecha_filtro` y GIN sobre `observaciones` |
+| `import_batches` | Historial de cargas: archivo, usuario, estado (`processing`, `completed`, `failed`), filas leídas, inicio y fin |
+
+El esquema está en `src/shared/db/schema/` y las migraciones generadas en `src/shared/db/migrations/`. `drizzle.config.ts` apunta a `.env.prod`.
+
+### 5.3 Seed
+
+`npm run db:seed` crea los roles `admin` y `employee` y un usuario administrador. Sus datos están en `src/shared/db/seed.ts`. **Hay que cambiar esa contraseña antes de producción.** El seed se puede repetir sin duplicar datos, pero no actualiza un usuario que ya existe.
+
+### 5.4 Vaciar los pedidos (solo pruebas)
 
 ```sql
-INSERT INTO users (full_name, email, password_hash, role_id)
-VALUES (
-  'Empleado de Prueba',
-  'empleado@dq-logistics.com',
-  'PEGA_AQUI_EL_HASH',
-  (SELECT id FROM roles WHERE code = 'employee')
-);
+TRUNCATE TABLE orders, import_batches RESTART IDENTITY;
 ```
 
-El `role_id` se obtiene con una subconsulta sobre `roles.code`, así no hay que conocer el id numérico del rol.
-
-**Paso 3.** Verificar el registro:
-
-```sql
-SELECT u.id, u.full_name, u.email, r.code AS rol, u.is_active, u.failed_attempts, u.locked_until
-FROM users u
-JOIN roles r ON r.id = u.role_id;
-```
-
-Resultado esperado: una fila por usuario, con `is_active = true`, `failed_attempts = 0` y `locked_until` vacío.
+No toca `users` ni `roles`. No se puede deshacer.
 
 ---
 
-## 6. Cómo probar
+## 6. Autenticación y usuarios
 
-### 6.1 Login desde el formulario
-
-1. `npm run dev`
-2. Abrir http://localhost:3000/login
-3. Ingresar `empleado@dq-logistics.com` y `Empleado123`
-4. Debe aparecer "Login correcto" (provisional, ver sección 8)
-5. En F12 → Application → Cookies, verificar `dq_session`
-
-### 6.2 Login desde PowerShell
-
-```powershell
-Invoke-RestMethod -Uri http://localhost:3000/api/auth/login -Method POST -ContentType "application/json" -Body '{"email":"empleado@dq-logistics.com","password":"Empleado123"}'
-```
-
-Respuesta esperada:
+### 6.1 Login
 
 ```
-user
-----
-@{id=2; fullName=Empleado de Prueba; email=empleado@dq-logistics.com; role=employee}
+LoginForm → POST /api/auth/login { email, password }
+  1. Valida el cuerpo con Zod
+  2. Busca el usuario por correo (con su rol)
+  3. Si no existe, compara contra un hash falso para tardar igual y responde 401
+  4. Si está inactivo, responde 401
+  5. Si está bloqueado, responde 423
+  6. Compara la contraseña con bcrypt
+  7. Si falla, suma un intento; al quinto bloquea la cuenta 15 minutos
+  8. Si acierta, limpia los intentos, guarda last_login_at y firma el JWT
+→ 200 con { user } y la cookie dq_session; el formulario redirige a /dashboard
 ```
 
-### 6.3 Prueba de bloqueo
+| Código | Cuándo |
+| --- | --- |
+| 200 | Login correcto |
+| 400 | Datos inválidos |
+| 401 | Correo o contraseña incorrectos, o usuario inactivo (mismo mensaje en ambos casos para no revelar qué correos existen) |
+| 423 | Cuenta bloqueada temporalmente |
+| 500 | Error inesperado |
 
-1. Enviar cinco contraseñas incorrectas para el empleado.
-2. Verificar en DataGrip:
+### 6.2 Sesión
 
-```sql
-SELECT email, failed_attempts, locked_until FROM users WHERE email = 'empleado@dq-logistics.com';
-```
+Cookie `dq_session`: `httpOnly`, `sameSite=lax`, `secure` en producción, duración de 8 horas. El JWT lleva `sub` (id del usuario) y `role`. `POST /api/auth/logout` borra la cookie. Las pantallas del dashboard redirigen a `/login` sin sesión válida, y cada API protegida llama a `getSession()`.
 
-`locked_until` debe tener una fecha 15 minutos en el futuro.
+### 6.3 Administración de usuarios (`/usuarios`, solo `admin`)
 
-3. Desbloquear para seguir probando:
+| Acción | Endpoint |
+| --- | --- |
+| Listar usuarios | `GET /api/users` |
+| Crear usuario | `POST /api/users` (nombre, correo, contraseña de 8 a 72 caracteres, rol) |
+| Activar o desactivar | `PATCH /api/users/[id]` con `{ "action": "setActive" }` |
+| Restablecer contraseña | `PATCH /api/users/[id]` con `{ "action": "resetPassword" }` (también quita el bloqueo) |
+| Desbloquear | `PATCH /api/users/[id]` con `{ "action": "unlock" }` |
 
-```sql
-UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = 'empleado@dq-logistics.com';
-```
+Reglas: nadie puede desactivar su propia cuenta, siempre debe quedar al menos un administrador activo, y no puede haber dos usuarios con el mismo correo (sin distinguir mayúsculas).
 
 ---
 
-## 7. Comandos útiles
+## 7. Carga de pedidos
 
-| Acción                     | Comando o consulta                                                               |
-| -------------------------- | -------------------------------------------------------------------------------- |
-| Ver usuarios y roles       | `SELECT u.email, r.code FROM users u JOIN roles r ON r.id = u.role_id;`          |
-| Desbloquear un usuario     | `UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = '...';` |
-| Desactivar un usuario      | `UPDATE users SET is_active = false WHERE email = '...';`                        |
-| Generar hash de contraseña | `node -e "require('bcryptjs').hash('CLAVE', 12).then(h => console.log(h))"`      |
-| Ejecutar migraciones       | `npx drizzle-kit migrate`                                                        |
+### 7.1 Qué ve el usuario
+
+Sube un `.xlsx` (hasta 500 MB) en `/cargar`. La pantalla muestra el avance y, al terminar, un resumen: filas leídas, pedidos nuevos, actualizados, repetidos en el archivo, rechazados, teléfonos observados y meses encontrados. Si un pedido ya existe, se actualiza. Debajo queda el historial de cargas.
+
+### 7.2 Qué pasa por dentro
+
+1. **Recepción** (`POST /api/orders/import`): comprueba la sesión y el formato, reserva el único turno de carga y guarda el archivo en una carpeta temporal por partes, sin cargarlo en memoria. Si ya hay una carga en curso, responde 409.
+2. **Registro:** crea una fila en `import_batches` y responde `202`. El procesamiento sigue en segundo plano y la pantalla consulta el avance con `GET /api/orders/import`.
+3. **Lectura** (`shared/files/xlsx-reader.ts`): abre el ZIP del `.xlsx` y recorre la primera hoja con un parser SAX, una fila a la vez.
+4. **Validación** (`domain/order-row.ts`): exige las 15 columnas `ID_PAQUETE, COD_PAQUETE, CLIENTE, FECHA_FILTRO, ESTADO_ACTUAL, DIFERENCIA_DIAS, N_INTENTOS_ENTREGA, MOTIVO_FALLIDO1, MOTIVO_FALLIDO2, DEPARTAMENTO, PROVINCIA, DISTRITO, TIPO_UBIGEO, COMPRADOR, TELEFONO_COMPRADOR`. Solo se rechaza una fila sin `ID_PAQUETE`. Lo demás se guarda y se marca en `observaciones` (sin cliente, teléfono vacío o inválido, sin ubicación, sin fecha, sin estado, sin intentos, texto recortado). Un celular válido tiene 9 dígitos y empieza con 9; se acepta el prefijo 51.
+5. **Duplicados:** si un `id_paquete` se repite dentro del archivo gana la última fila, salvo que llegue sin cliente y la anterior sí lo tuviera. Las filas sin cliente esperan al final por si llega una completa.
+6. **Escritura:** se agrupan 2.000 filas y cada grupo se guarda con un único `INSERT ... ON CONFLICT DO UPDATE`. Hasta 3 grupos se escriben a la vez (`CONCURRENCY` en `import.service.ts`), y un `id_paquete` nunca va en dos escrituras simultáneas.
+7. **Cierre:** se marca la carga como completada o fallida, se borra el archivo temporal y se libera el turno. Si falla, se puede volver a subir el archivo sin duplicar pedidos.
+
+### 7.3 Cómo se guarda cada grupo
+
+El grupo viaja como **un solo JSON** y PostgreSQL lo convierte en filas con `jsonb_to_recordset` (`orders.repository.ts`). Armar el `INSERT` con Drizzle para 2.000 filas son 34.000 parámetros y consumía ~164 ms de CPU por grupo en Node, el mismo hilo que lee el Excel. Con el JSON baja a ~4 ms. Las columnas se toman del esquema, así que no se desincronizan si se agregan columnas.
+
+### 7.4 Rendimiento medido
+
+Archivo de 1.000.000 de filas (265 MB), con la base en Azure B2s y la app en un equipo local:
+
+| Versión | Tiempo de procesamiento |
+| --- | --- |
+| Lectura y escritura en serie | ~7 min |
+| Escrituras en paralelo | ~3 min 25 s |
+| Escrituras en paralelo y bloque en JSON | **~2 min 43 s** |
+
+Con esa carga la CPU de Azure quedó en ~13 % y los IOPS del disco en ~7 %, así que la base va holgada. Lo que más pesa ahora es leer y validar el Excel en Node. La consola del servidor imprime al terminar una línea con las filas, los bloques y los tiempos, útil para comparar cargas:
+
+```
+Carga terminada: 1000000 filas, 501 bloques, 163.1 s en total, 170.2 s acumulados en la base (concurrencia 3)
+```
+
+### 7.5 Límites conocidos
+
+- El estado de la carga vive en memoria: solo sirve con una instancia de la aplicación y se pierde al reiniciar. Una carga que quedó "processing" tras un reinicio aparece como interrumpida en el historial.
+- Solo se lee la primera hoja del libro.
+- Subir otra carga mientras hay una en curso devuelve 409.
 
 ---
 
-## 8. Pendientes y notas
+## 8. Consulta y exportación de pedidos
 
-- **Redirección tras login:** `LoginForm.tsx` muestra un `alert` provisional. Debe cambiarse a `router.push("/dashboard")` cuando exista el dashboard.
-- **`GET /api/auth/me`:** devuelve el id y el rol desde el token. Pendiente de crear.
-- **Logout:** `POST /api/auth/logout` debe borrar la cookie. Pendiente.
-- **`middleware.ts`:** protegerá las rutas del dashboard y redirigirá a `/login` si no hay sesión válida. Pendiente.
-- **`POST /api/users`:** creación de usuarios solo para rol `admin`. Pendiente. Reemplazará la creación manual por SQL.
-- **Contraseñas de prueba:** `Empleado123` es solo para desarrollo. Antes de desplegar en Azure, eliminar los usuarios de prueba y usar contraseñas reales.
-- **`DUMMY_HASH`** en `auth.service.ts`: hash bcrypt fijo que se compara cuando el correo no existe, para igualar el tiempo de respuesta.
+`/pedidos` muestra 50 pedidos por página con filtros combinables: mes, cliente, distrito (se compara `departamento|provincia|distrito`, porque hay distritos con el mismo nombre), motivo de fallo, observación y una búsqueda por ID o código de paquete. Las listas de opciones se recalculan con los demás filtros elegidos.
+
+`GET /api/orders/export` genera un `.xlsx` con los pedidos filtrados. Lee la base con un cursor por bloques y escribe en un archivo temporal en streaming, sin cargar todo en memoria, y parte en varias hojas si pasa de 1.048.575 filas.
+
+---
+
+## 9. Dashboard
+
+Los indicadores se calculan en SQL sobre `orders` y se filtran haciendo clic en los gráficos (periodo, cliente, distrito, motivo o categoría). Cada gráfico aplica todos los filtros menos el suyo, para poder cambiar de opción.
+
+| Concepto | Definición |
+| --- | --- |
+| Entregado | Estado `Despacho/Entregado` |
+| Con fallo | Más de 1 intento, o un motivo de fallo registrado |
+| Observado | Pedido con datos incompletos o inválidos |
+| Reintentos | Intentos adicionales al primero |
+| Meta del contrato | 95 %: por debajo hay penalidades |
+| Meta interna | 97 % |
+| Costo por reintento | USD 3 de referencia (rango 2,5 a 3,5) |
+
+Los motivos de fallo se agrupan en `Calidad de datos`, `Cliente` y `Operativo`; lo que no figura queda como `Sin clasificar`. El ranking de distritos por tasa de fallo y la comparación con el mes anterior solo consideran grupos con al menos 100 pedidos, porque con menos un porcentaje engaña. Las categorías y metas están en `modules/dashboard/domain/dashboard.ts`.
+
+---
+
+## 10. Endpoints
+
+| Método y ruta | Acceso | Descripción |
+| --- | --- | --- |
+| `POST /api/auth/login` | Público | Inicia sesión |
+| `POST /api/auth/logout` | Público | Cierra la sesión |
+| `GET /api/dashboard` | Sesión | Indicadores según los filtros |
+| `GET /api/orders` | Sesión | Pedidos paginados |
+| `GET /api/orders/filters` | Sesión | Opciones disponibles para los filtros |
+| `GET /api/orders/export` | Sesión | Excel de los pedidos filtrados |
+| `POST /api/orders/import` | Sesión | Sube un Excel e inicia la carga |
+| `GET /api/orders/import` | Sesión | Estado de la carga actual |
+| `GET /api/orders/import/history` | Sesión | Historial de cargas |
+| `GET /api/users`, `POST /api/users` | `admin` | Listar y crear usuarios |
+| `PATCH /api/users/[id]` | `admin` | Activar, restablecer contraseña o desbloquear |
+
+---
+
+## 11. Despliegue
+
+- **Docker:** el `Dockerfile` construye la aplicación en tres etapas (dependencias, build y runtime) con `output: "standalone"`, y corre como un usuario sin privilegios en el puerto 3000. Durante el build se usa un `DATABASE_URL` falso solo para que Next pueda importar los módulos. No llega a la imagen final.
+- **CI:** `.github/workflows/docker.yml` construye y publica la imagen en `ghcr.io` en cada push a `main`, con las etiquetas `latest` y el SHA del commit.
+- **En ejecución** hay que pasar `DATABASE_URL`, `DATABASE_SSL` y `JWT_SECRET` como variables de entorno del contenedor.
+- Como el estado de la carga está en memoria, hay que ejecutar **una sola instancia** de la aplicación.
+
+---
+
+## 12. Problemas frecuentes
+
+| Síntoma | Causa probable | Solución |
+| --- | --- | --- |
+| `Connection timed out` al conectar o migrar | La IP no está en el firewall de Azure | Agregarla en **Redes** del servidor (sección 5.1) |
+| `password authentication failed` | Usuario o clave incorrectos en `DATABASE_URL` | Revisar el archivo `.env` que se esté usando |
+| Aviso `SECURITY WARNING ... sslmode` | `sslmode=require` cambiará de significado en una versión futura de `pg` | Usar `sslmode=verify-full` |
+| "Ya hay una carga en proceso" tras un reinicio | El turno quedó reservado en memoria | Reiniciar la aplicación |
+| `drizzle-kit migrate` no hace nada | Las migraciones ya están aplicadas | Normal; solo `generate` crea migraciones nuevas |
+
+---
+
+## 13. Seguridad y pendientes
+
+- Cambiar las contraseñas de la base de datos y del administrador inicial antes de salir a producción, y rotar `JWT_SECRET` si alguna vez se compartió.
+- Cambiar `sslmode=require` por `sslmode=verify-full` en las cadenas de conexión.
+- Separar la base de desarrollo de la de producción: hoy `npm run dev` usa `.env.prod`.
+- No existe `middleware.ts`: la protección está en el layout del dashboard y en cada API.
+- Una sola instancia de la aplicación por el estado de carga en memoria. Para escalar habría que guardarlo en la base o en un servicio externo.
+- Si la lectura del Excel pasa a ser el límite de tiempo en archivos más grandes, el siguiente paso es un lector de XML más rápido para `xlsx-reader.ts`.

@@ -3,7 +3,6 @@ import { db } from "@/shared/db/client";
 import { importBatches, users } from "@/shared/db/schema";
 import type { BatchStatus, ImportBatchItem } from "../domain/import-batch";
 
-/** Registra el inicio de una carga y devuelve su id. */
 export async function createBatch(fileName: string, userId: number): Promise<number> {
     const [row] = await db
         .insert(importBatches)
@@ -24,7 +23,6 @@ export async function finishBatch(
         .where(eq(importBatches.id, id));
 }
 
-/** Últimas cargas, la más reciente primero. */
 export async function listBatches(limit = 20): Promise<ImportBatchItem[]> {
     const rows = await db
         .select({

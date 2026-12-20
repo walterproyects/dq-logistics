@@ -45,13 +45,11 @@ export default function UploadPanel() {
     if (response?.ok) setJob((await response.json()).job);
   }, []);
 
-  // Al entrar, muestra la última carga si existe
   useEffect(() => {
     const timer = setTimeout(refresh, 0);
     return () => clearTimeout(timer);
   }, [refresh]);
 
-  // Mientras se procesa, consulta el avance cada 2 segundos
   const processing = job?.status === "processing";
   useEffect(() => {
     if (!processing) return;

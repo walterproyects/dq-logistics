@@ -67,7 +67,6 @@ function periodName(period: string) {
     .join(" ");
 }
 
-// Texto corto bajo cada barra
 function barName(period: string) {
   const [year, month, day] = period.split("-");
   if (day) return String(Number(day));

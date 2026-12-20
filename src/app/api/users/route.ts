@@ -7,7 +7,6 @@ import {
 import { userErrorResponse } from "@/modules/users/services/users-http";
 import { getSession } from "@/shared/security/session";
 
-// Solo el administrador gestiona usuarios
 async function requireAdmin() {
   const session = await getSession();
   if (!session) {
